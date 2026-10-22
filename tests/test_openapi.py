@@ -1,11 +1,11 @@
 """Tests for OpenAPI parsing."""
 
 from bambuddy_mcp.openapi import (
+    build_input_schema,
     clean_tool_name,
+    parse_openapi_to_tools,
     resolve_ref,
     resolve_schema,
-    build_input_schema,
-    parse_openapi_to_tools,
 )
 
 
