@@ -62,6 +62,15 @@ def resolve_schema(schema: dict, spec: dict, depth: int = 0) -> dict:
 BODY_PARAM = "body"
 
 
+def is_file_schema(schema: dict) -> bool:
+    """Whether a multipart field schema is a file.
+
+    OpenAPI 3.0 marks files with ``format: binary``; 3.1 (FastAPI with
+    Pydantic 2) uses ``contentMediaType`` instead.
+    """
+    return schema.get("format") == "binary" or "contentMediaType" in schema
+
+
 def build_input_schema(
     path: str, method: str, operation: dict, spec: dict
 ) -> tuple[dict, set[str], str | None]:
@@ -115,10 +124,18 @@ def build_input_schema(
         if resolved.get("type") == "object" and "properties" in resolved:
             for prop_name, prop_schema in resolved["properties"].items():
                 prop_schema.pop("title", None)
-                if prop_schema.get("format") == "binary":
+                if is_file_schema(prop_schema):
                     prop_schema = {
                         "type": "string",
                         "description": "File path to upload",
+                    }
+                elif prop_schema.get("type") == "array" and is_file_schema(
+                    prop_schema.get("items", {})
+                ):
+                    prop_schema = {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "File paths to upload",
                     }
                 properties[prop_name] = prop_schema
             required.extend(resolved.get("required", []))

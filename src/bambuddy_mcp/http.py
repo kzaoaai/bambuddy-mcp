@@ -109,12 +109,15 @@ async def execute_api_call(
             method.upper(), url, params=remaining_args, headers=headers
         )
     elif tool_def.get("has_file_upload"):
-        files = {}
+        # A list of tuples, so a field that takes several files can repeat.
+        files: list[tuple[str, tuple[str, bytes]]] = []
         data = {}
         for key, value in body_params.items():
-            if isinstance(value, str) and os.path.isfile(value):
-                content = await asyncio.to_thread(Path(value).read_bytes)
-                files[key] = (os.path.basename(value), content)
+            paths = value if isinstance(value, list) else [value]
+            if paths and all(isinstance(p, str) and os.path.isfile(p) for p in paths):
+                for p in paths:
+                    content = await asyncio.to_thread(Path(p).read_bytes)
+                    files.append((key, (os.path.basename(p), content)))
             else:
                 data[key] = (
                     value if not isinstance(value, (dict, list)) else json.dumps(value)

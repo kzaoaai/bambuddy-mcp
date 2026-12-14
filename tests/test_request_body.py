@@ -216,3 +216,69 @@ class TestDeleteWithBody:
         )
         assert sent == {"slot_id": 3}
         assert respx.calls[0].request.url.params["force"] == "true"
+
+
+class TestMultipartFiles:
+    @pytest.fixture
+    def upload_tools(self) -> dict:
+        def upload_op(operation_id: str, fields: dict) -> dict:
+            return {
+                "operationId": operation_id,
+                "tags": ["test"],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {"type": "object", "properties": fields}
+                        }
+                    }
+                },
+            }
+
+        file_31 = {"type": "string", "contentMediaType": "application/octet-stream"}
+        spec = {
+            "paths": {
+                "/api/v1/upload": {
+                    "post": upload_op(
+                        "upload_api_v1_upload_post",
+                        {"file": file_31, "note": {"type": "string"}},
+                    )
+                },
+                "/api/v1/upload-bulk": {
+                    "post": upload_op(
+                        "upload_bulk_api_v1_upload_bulk_post",
+                        {"files": {"type": "array", "items": file_31}},
+                    )
+                },
+            },
+            "components": {"schemas": {}},
+        }
+        return {t["name"]: t for t in parse_openapi_to_tools(spec)}
+
+    def test_openapi_31_file_fields_detected(self, upload_tools):
+        props = upload_tools["upload"]["input_schema"]["properties"]
+        assert props["file"] == {"type": "string", "description": "File path to upload"}
+        assert props["note"] == {"type": "string"}
+        bulk = upload_tools["upload_bulk"]["input_schema"]["properties"]["files"]
+        assert bulk["type"] == "array"
+        assert bulk["description"] == "File paths to upload"
+
+    @respx.mock
+    async def test_list_of_files_sent_as_repeated_parts(
+        self, config, upload_tools, tmp_path
+    ):
+        paths = []
+        for name in ("a.3mf", "b.3mf"):
+            path = tmp_path / name
+            path.write_bytes(b"PK-" + name.encode())
+            paths.append(str(path))
+        route = respx.post(f"{BASE}/api/v1/upload-bulk").mock(
+            return_value=Response(200, json={"ok": True})
+        )
+        async with httpx.AsyncClient() as client:
+            await execute_api_call(
+                config, upload_tools["upload_bulk"], {"files": paths}, client
+            )
+        body = route.calls[0].request.content
+        assert body.count(b'name="files"') == 2
+        assert b'filename="a.3mf"' in body and b"PK-a.3mf" in body
+        assert b'filename="b.3mf"' in body and b"PK-b.3mf" in body
